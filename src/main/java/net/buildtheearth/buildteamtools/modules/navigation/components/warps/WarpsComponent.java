@@ -35,12 +35,14 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jspecify.annotations.NonNull;
 
+import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 
 public class WarpsComponent extends ModuleComponent {
 
@@ -194,9 +196,9 @@ public class WarpsComponent extends ModuleComponent {
                         new WarpEditMenu(creator, warp, false, true));
 
             }).exceptionally(e -> {
-                Throwable cause = e.getCause() != null ? e.getCause() : e;
+                Throwable cause = unwrapCompletionException(e);
                 creator.sendMessage(Messages.component(MessageKeys.Warp.CREATE_FAILED, Component.text(String.valueOf(cause.getMessage()))));
-                BuildTeamTools.getInstance().getComponentLogger().error("An error occurred while creating the warp!", e);
+                logWarpFailure("An error occurred while creating the warp!", e);
                 return null;
             });
         } catch (OutOfProjectionBoundsException e) {
@@ -220,8 +222,8 @@ public class WarpsComponent extends ModuleComponent {
 
             Objects.requireNonNull(NetworkModule.getInstance().getBuildTeam()).createWarp(creator, warp, true);
         }).exceptionally(e -> {
-            BuildTeamTools.getInstance().getComponentLogger().error("An error occurred while creating the warp!", e);
-            Throwable cause = e.getCause() != null ? e.getCause() : e;
+            Throwable cause = unwrapCompletionException(e);
+            logWarpFailure("An error occurred while creating the warp!", e);
             creator.sendMessage(Messages.component(MessageKeys.Warp.CREATE_NAMED_FAILED, Component.text(name), Component.text(String.valueOf(cause.getMessage()))));
             return null;
         });
@@ -334,5 +336,22 @@ public class WarpsComponent extends ModuleComponent {
                 result.regionName(),
                 result.countryCodeCCA2()
         );
+    }
+
+    private static void logWarpFailure(String message, Throwable error) {
+        Throwable cause = unwrapCompletionException(error);
+        if (cause instanceof IOException) {
+            BuildTeamTools.getInstance().getComponentLogger().error(message + ": " + cause.getMessage());
+        } else {
+            BuildTeamTools.getInstance().getComponentLogger().error(message, error);
+        }
+    }
+
+    private static Throwable unwrapCompletionException(Throwable error) {
+        while ((error instanceof CompletionException || error instanceof ExecutionException)
+                && error.getCause() != null) {
+            error = error.getCause();
+        }
+        return error;
     }
 }

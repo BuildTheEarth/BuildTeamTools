@@ -18,6 +18,8 @@ import org.jspecify.annotations.NonNull;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 
 public class BuildTeam {
 
@@ -95,7 +97,7 @@ public class BuildTeam {
             @Override
             public void onResponse(String response) {
                 NetworkModule.getInstance().updateCache().thenRun(() -> refreshBluemapMarkers()).exceptionally(e -> {
-                    BuildTeamTools.getInstance().getComponentLogger().warn("Failed to update cache after warp creation.", e);
+                    logCacheRefreshFailure("Failed to update cache after warp creation.", e);
                     return null;
                 });
             }
@@ -105,7 +107,7 @@ public class BuildTeam {
                 warp.getWarpGroup().getWarps().remove(warp);
                 creator.sendMessage(Messages.component(
                         MessageKeys.Network.WARP_CREATE_SYNC_FAILED, Component.text(warp.getName())));
-                BuildTeamTools.getInstance().getComponentLogger().error("Failed to create warp via API", e);
+                logApiFailure("Failed to create warp via API", e);
             }
         });
     }
@@ -127,10 +129,9 @@ public class BuildTeam {
                 NetworkModule.getInstance().updateCache()
                         .thenRun(() -> refreshBluemapMarkers())
                         .exceptionally(e -> {
-                            BuildTeamTools.getInstance().getComponentLogger()
-                                    .warn("Failed to update cache after warp group creation.", e);
-                    return null;
-                });
+                            logCacheRefreshFailure("Failed to update cache after warp group creation.", e);
+                            return null;
+                        });
             }
 
             @Override
@@ -138,7 +139,7 @@ public class BuildTeam {
                 warpGroups.remove(warpGroup);
                 creator.sendMessage(Messages.component(
                         MessageKeys.Network.WARP_GROUP_CREATE_SYNC_FAILED, Component.text(warpGroup.getName())));
-                BuildTeamTools.getInstance().getComponentLogger().error("Failed to create warp group via API", e);
+                logApiFailure("Failed to create warp group via API", e);
             }
         });
     }
@@ -160,7 +161,7 @@ public class BuildTeam {
             @Override
             public void onResponse(String response) {
                 NetworkModule.getInstance().updateCache().thenRun(() -> refreshBluemapMarkers()).exceptionally(e -> {
-                    BuildTeamTools.getInstance().getComponentLogger().warn("Failed to update cache after warp update.", e);
+                    logCacheRefreshFailure("Failed to update cache after warp update.", e);
                     return null;
                 });
             }
@@ -169,7 +170,7 @@ public class BuildTeam {
             public void onFailure(IOException e) {
                 updater.sendMessage(Messages.component(
                         MessageKeys.Network.WARP_UPDATE_SYNC_FAILED, Component.text(warp.getName())));
-                BuildTeamTools.getInstance().getComponentLogger().error("Failed to update warp via API", e);
+                logApiFailure("Failed to update warp via API", e);
             }
         });
     }
@@ -190,7 +191,7 @@ public class BuildTeam {
             @Override
             public void onResponse(String response) {
                 NetworkModule.getInstance().updateCache().thenRun(() -> refreshBluemapMarkers()).exceptionally(e -> {
-                    BuildTeamTools.getInstance().getComponentLogger().warn("Failed to update cache after warp group update.", e);
+                    logCacheRefreshFailure("Failed to update cache after warp group update.", e);
                     return null;
                 });
             }
@@ -199,7 +200,7 @@ public class BuildTeam {
             public void onFailure(IOException e) {
                 updater.sendMessage(Messages.component(
                         MessageKeys.Network.WARP_GROUP_UPDATE_SYNC_FAILED, Component.text(warpGroup.getName())));
-                BuildTeamTools.getInstance().getComponentLogger().error("Failed to update warp group via API", e);
+                logApiFailure("Failed to update warp group via API", e);
             }
         });
     }
@@ -219,7 +220,7 @@ public class BuildTeam {
             @Override
             public void onResponse(String response) {
                 NetworkModule.getInstance().updateCache().thenRun(() -> refreshBluemapMarkers()).exceptionally(e -> {
-                    BuildTeamTools.getInstance().getComponentLogger().warn("Failed to update cache after warp deletion.", e);
+                    logCacheRefreshFailure("Failed to update cache after warp deletion.", e);
                     return null;
                 });
             }
@@ -229,7 +230,7 @@ public class BuildTeam {
                 warp.getWarpGroup().getWarps().add(warp);
                 deleter.sendMessage(Messages.component(
                         MessageKeys.Network.WARP_DELETE_SYNC_FAILED, Component.text(warp.getName())));
-                BuildTeamTools.getInstance().getComponentLogger().error("Failed to delete warp via API", e);
+                logApiFailure("Failed to delete warp via API", e);
             }
         });
     }
@@ -254,8 +255,7 @@ public class BuildTeam {
             @Override
             public void onResponse(String response) {
                 NetworkModule.getInstance().updateCache().thenRun(() -> refreshBluemapMarkers()).exceptionally(e -> {
-                    BuildTeamTools.getInstance().getComponentLogger().warn("Failed to update cache after warp group deletion.",
-                            e);
+                    logCacheRefreshFailure("Failed to update cache after warp group deletion.", e);
                     return null;
                 });
             }
@@ -265,7 +265,7 @@ public class BuildTeam {
                 warpGroups.add(warpGroup);
                 deleter.sendMessage(Messages.component(
                         MessageKeys.Network.WARP_GROUP_DELETE_SYNC_FAILED, Component.text(warpGroup.getName())));
-                BuildTeamTools.getInstance().getComponentLogger().error("Failed to delete warp group via API", e);
+                logApiFailure("Failed to delete warp group via API", e);
             }
         });
     }
@@ -281,6 +281,31 @@ public class BuildTeam {
                 && NavigationModule.getInstance().getBluemapComponent().isEnabled()) {
             NavigationModule.getInstance().getBluemapComponent().refreshAllMarkers();
         }
+    }
+
+    private static void logApiFailure(String message, IOException error) {
+        BuildTeamTools.getInstance().getComponentLogger().error("{}: {}", message, error.getMessage());
+    }
+
+    private static void logCacheRefreshFailure(String message, Throwable error) {
+        Throwable cause = unwrapCompletionException(error);
+        if (cause instanceof IOException) {
+            BuildTeamTools.getInstance().getComponentLogger().warn("{}: {}", message, cause.getMessage());
+        } else {
+            BuildTeamTools.getInstance().getComponentLogger().warn(message, error);
+        }
+    }
+
+    private static Throwable unwrapCompletionException(Throwable error) {
+        while ((error instanceof CompletionException || error instanceof ExecutionException)
+                && error.getCause() != null) {
+            error = error.getCause();
+        }
+        return error;
+    }
+
+    public void refreshWarpMarkers() {
+        refreshBluemapMarkers();
     }
 
 }

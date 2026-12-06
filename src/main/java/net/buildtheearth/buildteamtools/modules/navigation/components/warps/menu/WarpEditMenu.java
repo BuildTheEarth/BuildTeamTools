@@ -27,11 +27,14 @@ import org.bukkit.entity.Player;
 import org.ipvp.canvas.mask.BinaryMask;
 import org.ipvp.canvas.mask.Mask;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 
 public class WarpEditMenu extends AbstractMenu {
 
@@ -196,7 +199,7 @@ public class WarpEditMenu extends AbstractMenu {
                             new WarpEditMenu(clickPlayer, warp, alreadyExists, true);
                         }))
                         .exceptionally(e -> {
-                            Throwable cause = e.getCause() != null ? e.getCause() : e;
+                            Throwable cause = unwrapCompletionException(e);
 
                             Bukkit.getScheduler().runTask(BuildTeamTools.getInstance(), () ->
                                     clickPlayer.sendMessage(Messages.component(
@@ -204,10 +207,7 @@ public class WarpEditMenu extends AbstractMenu {
                                             Component.text(String.valueOf(cause.getMessage()))
                                     )));
 
-                            BuildTeamTools.getInstance().getComponentLogger().error(
-                                    "An error occurred while changing the location of the warp!",
-                                    e
-                            );
+                            logWarpFailure("An error occurred while changing the location of the warp!", e);
 
                             return null;
                         });
@@ -310,6 +310,23 @@ public class WarpEditMenu extends AbstractMenu {
                 .pattern(BinaryMask.EMPTY_PATTERN)
                 .pattern("111111110")
                 .build();
+    }
+
+    private static void logWarpFailure(String message, Throwable error) {
+        Throwable cause = unwrapCompletionException(error);
+        if (cause instanceof IOException) {
+            BuildTeamTools.getInstance().getComponentLogger().error(message + ": " + cause.getMessage());
+        } else {
+            BuildTeamTools.getInstance().getComponentLogger().error(message, error);
+        }
+    }
+
+    private static Throwable unwrapCompletionException(Throwable error) {
+        while ((error instanceof CompletionException || error instanceof ExecutionException)
+                && error.getCause() != null) {
+            error = error.getCause();
+        }
+        return error;
     }
 
 }

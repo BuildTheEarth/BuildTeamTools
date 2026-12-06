@@ -2,7 +2,6 @@ package net.buildtheearth.buildteamtools.modules.network.api;
 
 import net.buildtheearth.buildteamtools.BuildTeamTools;
 import okhttp3.*;
-import okio.Buffer;
 import org.jetbrains.annotations.NotNull;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -43,7 +42,7 @@ public class API {
         Request request = createRequestBuilder(url).build();
 
         try (Response response = httpClient.newCall(request).execute()) {
-            return response.body().string();
+            return readResponse(response);
         }
     }
 
@@ -55,25 +54,7 @@ public class API {
     public static void getAsync(String url, ApiResponseCallback callback) {
         Request request = createRequestBuilder(url).build();
 
-        httpClient.newCall(request).enqueue(new Callback() {
-            @Override
-            public void onResponse(@NotNull Call call, @NotNull Response response) throws IOException {
-                try (response) {
-                    if (response.isSuccessful()) {
-                        String responseBody = response.body().string();
-                        callback.onResponse(responseBody);
-                    } else if (BuildTeamTools.getInstance().isDebug())
-                        callback.onFailure(new IOException("\nUnexpected code: \n" + response + "\n Response Body:\n" + response.body().string()));
-                    else
-                        callback.onFailure(new IOException("Unexpected code " + response.code()));
-                }
-            }
-
-            @Override
-            public void onFailure(@NotNull Call call, @NotNull IOException e) {
-                callback.onFailure(e);
-            }
-        });
+        enqueueAsync(request, callback);
     }
 
 
@@ -91,7 +72,7 @@ public class API {
                 .build();
 
         try (Response response = httpClient.newCall(request).execute()) {
-            return response.body().string();
+            return readResponse(response);
         }
     }
 
@@ -107,28 +88,7 @@ public class API {
                 .put(requestBody)
                 .build();
 
-        httpClient.newCall(request).enqueue(new Callback() {
-            @Override
-            public void onResponse(@NotNull Call call, @NotNull Response response) throws IOException {
-                try (response) {
-                    if (response.isSuccessful()) {
-                        String responseBody = response.body().string();
-                        callback.onResponse(responseBody);
-                    } else if (BuildTeamTools.getInstance().isDebug()) {
-                        Buffer buffer = new Buffer();
-                        requestBody.writeTo(buffer);
-                        callback.onFailure(new IOException("\nUnexpected code: \n" + response + "\n Request Body:\n" + buffer.readUtf8() + "\n Response Body:\n" + response.body().string()));
-                    } else {
-                        callback.onFailure(new IOException("Unexpected code " + response.code()));
-                    }
-                }
-            }
-
-            @Override
-            public void onFailure(@NotNull Call call, @NotNull IOException e) {
-                callback.onFailure(e);
-            }
-        });
+        enqueueAsync(request, callback);
     }
 
     /**
@@ -145,7 +105,7 @@ public class API {
                 .build();
 
         try (Response response = httpClient.newCall(request).execute()) {
-            return response.body().string();
+            return readResponse(response);
         }
     }
 
@@ -161,27 +121,7 @@ public class API {
                 .post(requestBody)
                 .build();
 
-        httpClient.newCall(request).enqueue(new Callback() {
-            @Override
-            public void onResponse(@NotNull Call call, @NotNull Response response) throws IOException {
-                try (response) {
-                    if (response.isSuccessful()) {
-                        String responseBody = response.body().string();
-                        callback.onResponse(responseBody);
-                    } else if (BuildTeamTools.getInstance().isDebug()) {
-                        Buffer buffer = new Buffer();
-                        requestBody.writeTo(buffer);
-                        callback.onFailure(new IOException("\nUnexpected code: \n" + response + "\n Request Body:\n" + buffer.readUtf8() + "\n Response Body:\n" + response.body().string()));
-                    } else
-                        callback.onFailure(new IOException("Unexpected code: " + response.code()));
-                }
-            }
-
-            @Override
-            public void onFailure(@NotNull Call call, @NotNull IOException e) {
-                callback.onFailure(e);
-            }
-        });
+        enqueueAsync(request, callback);
     }
 
     /**
@@ -198,7 +138,7 @@ public class API {
                 .build();
 
         try (Response response = httpClient.newCall(request).execute()) {
-            return response.body().string();
+            return readResponse(response);
         }
     }
 
@@ -214,24 +154,7 @@ public class API {
                 .delete(requestBody)
                 .build();
 
-        httpClient.newCall(request).enqueue(new Callback() {
-            @Override
-            public void onResponse(@NotNull Call call, @NotNull Response response) throws IOException {
-                try (response) {
-                    if (response.isSuccessful()) {
-                        String responseBody = response.body().string();
-                        callback.onResponse(responseBody);
-                    } else {
-                        callback.onFailure(new IOException("Unexpected code " + response));
-                    }
-                }
-            }
-
-            @Override
-            public void onFailure(@NotNull Call call, @NotNull IOException e) {
-                callback.onFailure(e);
-            }
-        });
+        enqueueAsync(request, callback);
     }
 
 
@@ -265,15 +188,74 @@ public class API {
                 .header("User-Agent", userAgent());
     }
 
+    private static String readResponse(Response response) throws IOException {
+        boolean successful = response.isSuccessful();
+        String responseBody;
+        try {
+            ResponseBody body = response.body();
+            responseBody = body.string();
+        } catch (IOException e) {
+            if (!successful) {
+                throw new IOException(httpStatusMessage(response)
+                        + ": could not read response body: " + e.getMessage(), e);
+            }
+            throw e;
+        }
+
+        if (!successful) {
+            String message = httpStatusMessage(response);
+            if (responseBody.isBlank()) {
+                message += ": empty response body";
+            } else {
+                message += ": " + responseBody;
+            }
+            throw new IOException(message);
+        }
+
+        return responseBody;
+    }
+
+    private static String httpStatusMessage(Response response) {
+        String message = "HTTP " + response.code();
+        if (!response.message().isBlank()) {
+            message += " " + response.message();
+        }
+        return message;
+    }
+
+    private static void enqueueAsync(Request request, ApiResponseCallback callback) {
+        httpClient.newCall(request).enqueue(new Callback() {
+            @Override
+            public void onResponse(@NotNull Call call, @NotNull Response response) {
+                try (response) {
+                    try {
+                        callback.onResponse(readResponse(response));
+                    } catch (IOException e) {
+                        callback.onFailure(e);
+                    }
+                }
+            }
+
+            @Override
+            public void onFailure(@NotNull Call call, @NotNull IOException e) {
+                callback.onFailure(e);
+            }
+        });
+    }
+
     /**
      * Builds the User-Agent on each request so config reloads of {@code contact-email} apply.
      */
     private static String userAgent() {
         BuildTeamTools plugin = BuildTeamTools.getInstance();
+        if (plugin == null) {
+            return "BuildTeamTools";
+        }
         return "BuildTeamTools/"
                 + plugin.getPluginMeta().getVersion()
                 + " (contact: "
                 + plugin.getMainConfig().contactEmail()
                 + ")";
     }
+
 }

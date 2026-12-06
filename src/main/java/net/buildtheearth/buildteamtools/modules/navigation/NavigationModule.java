@@ -16,8 +16,8 @@ import net.buildtheearth.buildteamtools.modules.navigation.components.tpll.TpllC
 import net.buildtheearth.buildteamtools.modules.navigation.components.tpll.listeners.TpllJoinListener;
 import net.buildtheearth.buildteamtools.modules.navigation.components.tpll.listeners.TpllListener;
 import net.buildtheearth.buildteamtools.modules.navigation.components.warps.WarpsComponent;
-import net.buildtheearth.buildteamtools.modules.navigation.components.warps.commands.WarpCommand;
 import net.buildtheearth.buildteamtools.modules.navigation.components.warps.commands.BtWarpsCommand;
+import net.buildtheearth.buildteamtools.modules.navigation.components.warps.commands.WarpCommand;
 import net.buildtheearth.buildteamtools.modules.navigation.components.warps.listeners.WarpJoinListener;
 import net.buildtheearth.buildteamtools.modules.network.NetworkModule;
 import net.buildtheearth.buildteamtools.utils.WikiLinks;
@@ -153,8 +153,7 @@ public class NavigationModule extends Module {
     }
 
     private void initializeBluemapComponent(@NonNull NavigationConfig navConfig) {
-        boolean bluemapConfigEnabled = navConfig.bluemap().enabled();
-        if (Bukkit.getPluginManager().isPluginEnabled("BlueMap") && bluemapConfigEnabled) {
+        if (Bukkit.getPluginManager().isPluginEnabled("BlueMap")) {
             bluemapComponent = new BluemapComponent(navConfig);
         }
     }

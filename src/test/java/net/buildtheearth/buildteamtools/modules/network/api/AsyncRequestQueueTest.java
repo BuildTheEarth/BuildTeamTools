@@ -41,6 +41,42 @@ class AsyncRequestQueueTest {
     }
 
     @Test
+    void shouldPaceConcurrentRequestsAndContinueAfterFailure() throws Exception {
+        long intervalMs = 40;
+
+        try (AsyncRequestQueue queue =
+                     new AsyncRequestQueue(intervalMs, "test-queue", 10)) {
+
+            AtomicLong firstStart = new AtomicLong();
+            AtomicLong secondStart = new AtomicLong();
+            AtomicLong thirdStart = new AtomicLong();
+
+            CompletableFuture<Void> first = queue.submit(() -> {
+                firstStart.set(System.nanoTime());
+                return CompletableFuture.failedFuture(new IllegalStateException("Request failed"));
+            });
+            CompletableFuture<Void> second = queue.submit(() -> {
+                secondStart.set(System.nanoTime());
+                return CompletableFuture.completedFuture(null);
+            });
+            CompletableFuture<Void> third = queue.submit(() -> {
+                thirdStart.set(System.nanoTime());
+                return CompletableFuture.completedFuture(null);
+            });
+
+            assertThrows(ExecutionException.class, () -> first.get(2, TimeUnit.SECONDS));
+            CompletableFuture.allOf(second, third).get(2, TimeUnit.SECONDS);
+
+            assertTrue(secondStart.get() - firstStart.get()
+                            >= TimeUnit.MILLISECONDS.toNanos(intervalMs),
+                    "The second request started before the configured interval");
+            assertTrue(thirdStart.get() - secondStart.get()
+                            >= TimeUnit.MILLISECONDS.toNanos(intervalMs),
+                    "The third request started before the configured interval");
+        }
+    }
+
+    @Test
     void shouldRespectIntervalWhenSubmittingAfterQueueBecomesIdle()
             throws Exception {
         long intervalMs = 500;

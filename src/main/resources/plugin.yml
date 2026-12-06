@@ -40,6 +40,7 @@ permissions:
       btt.warp.create: true
       btt.warp.edit: true
       btt.warp.delete: true
+      btt.warp.migrate: true
       btt.warp.group.create: true
       btt.warp.group.edit: true
       btt.warp.group.delete: true

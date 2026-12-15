@@ -66,7 +66,7 @@ public class EssentialsWarpMigrator implements IWarpMigrator {
         return migration.thenCompose(counts -> {
             if (counts.migratedCount() == 0) {
                 return CompletableFuture.completedFuture(
-                        MigrationResult.success(counts.migratedCount(), counts.failedCount()));
+                        MigrationResult.success(0, counts.failedCount()));
             }
 
             return networkModule.updateCacheAfterWarpMigration().handle((ignored, error) -> {
@@ -148,7 +148,7 @@ public class EssentialsWarpMigrator implements IWarpMigrator {
     private static void logFailure(String message, Throwable error) {
         Throwable cause = unwrapCompletionException(error);
         if (cause instanceof IOException) {
-            BuildTeamTools.getInstance().getComponentLogger().error(message + ": " + cause.getMessage());
+            BuildTeamTools.getInstance().getComponentLogger().error("{}: {}", message, cause.getMessage());
         } else {
             BuildTeamTools.getInstance().getComponentLogger().error(message, error);
         }
@@ -157,7 +157,7 @@ public class EssentialsWarpMigrator implements IWarpMigrator {
     private static void logCacheRefreshFailure(String message, Throwable error) {
         Throwable cause = unwrapCompletionException(error);
         if (cause instanceof IOException) {
-            BuildTeamTools.getInstance().getComponentLogger().warn(message + ": " + cause.getMessage());
+            BuildTeamTools.getInstance().getComponentLogger().warn("{}: {}", message, cause.getMessage());
         } else {
             BuildTeamTools.getInstance().getComponentLogger().warn(message, error);
         }

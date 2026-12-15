@@ -341,7 +341,7 @@ public class WarpsComponent extends ModuleComponent {
     private static void logWarpFailure(String message, Throwable error) {
         Throwable cause = unwrapCompletionException(error);
         if (cause instanceof IOException) {
-            BuildTeamTools.getInstance().getComponentLogger().error(message + ": " + cause.getMessage());
+            BuildTeamTools.getInstance().getComponentLogger().error("{}: {}", message, cause.getMessage());
         } else {
             BuildTeamTools.getInstance().getComponentLogger().error(message, error);
         }

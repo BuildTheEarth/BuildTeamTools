@@ -1,5 +1,6 @@
 package net.buildtheearth.buildteamtools.modules.network.model;
 
+import de.bluecolored.bluemap.api.BlueMapAPI;
 import lombok.Getter;
 import lombok.Setter;
 import net.buildtheearth.buildteamtools.BuildTeamTools;
@@ -279,7 +280,7 @@ public class BuildTeam {
     private void refreshBluemapMarkers() {
         if (NavigationModule.getInstance().getBluemapComponent() != null
                 && NavigationModule.getInstance().getBluemapComponent().isEnabled()) {
-            NavigationModule.getInstance().getBluemapComponent().refreshAllMarkers();
+            NavigationModule.getInstance().getBluemapComponent().refreshAllMarkers(BlueMapAPI.getInstance().orElse(null));
         }
     }
 

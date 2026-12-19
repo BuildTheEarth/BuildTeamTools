@@ -47,6 +47,8 @@ import java.util.stream.Collectors;
  */
 public class BluemapComponent extends ModuleComponent {
 
+    private static final String UNGROUPED_WARPS_MARKER_SET_ID = "buildteamtools-warps";
+
     /**
      * Initializes the BlueMap component and registers warp markers.
      * <p>
@@ -62,16 +64,10 @@ public class BluemapComponent extends ModuleComponent {
         // Check if BlueMap integration is enabled in config
         boolean isEnabled = config.bluemap().enabled();
 
-        if (!isEnabled) {
+        if (!isEnabled || !Bukkit.getPluginManager().isPluginEnabled("BlueMap")) {
             BuildTeamTools.getInstance().getComponentLogger().info(
-                    Component.text("BlueMap integration is disabled in configuration.", NamedTextColor.YELLOW)
+                    Component.text("BlueMap integration is disabled in configuration or BlueMap is not enabled.", NamedTextColor.YELLOW)
             );
-            disable();
-            return;
-        }
-
-        Optional<BlueMapAPI> optionalApi = BlueMapAPI.getInstance();
-        if (optionalApi.isEmpty()) {
             disable();
             return;
         }
@@ -79,7 +75,7 @@ public class BluemapComponent extends ModuleComponent {
         BuildTeamTools.getInstance().getComponentLogger().info(Component.text("Loading BlueMap integration for WarpGroups & Warps...", NamedTextColor.GREEN));
 
         // Register marker loading when BlueMap is ready
-        BlueMapAPI.onEnable(api -> refreshAllMarkers());
+        BlueMapAPI.onEnable(this::refreshAllMarkers);
     }
 
     /**
@@ -92,12 +88,12 @@ public class BluemapComponent extends ModuleComponent {
      * @param api       the BlueMapAPI instance
      * @param warpGroup the warp group containing the warps to register
      */
-    private void registerWarpGroupMarkers(BlueMapAPI api, @NotNull WarpGroup warpGroup) {
+    private void registerWarpGroupMarkers(BlueMapAPI api, @NotNull WarpGroup warpGroup, boolean hasOtherGroups) {
         // Group warps by world name to handle multi-world setups properly
         Map<String, List<Warp>> warpsByWorld = warpGroup.getWarps().stream()
                 .collect(Collectors.groupingBy(Warp::getWorldName));
 
-        warpsByWorld.forEach((worldName, warps) -> registerWarpsForWorld(api, warpGroup, worldName, warps));
+        warpsByWorld.forEach((worldName, warps) -> registerWarpsForWorld(api, warpGroup, worldName, warps, hasOtherGroups));
     }
 
     /**
@@ -113,10 +109,11 @@ public class BluemapComponent extends ModuleComponent {
      * @param worldName the name of the world to register warps for
      * @param warps     the list of warps in this world
      */
-    private void registerWarpsForWorld(BlueMapAPI api, @NotNull WarpGroup warpGroup, String worldName, @NotNull List<Warp> warps) {
+    private void registerWarpsForWorld(BlueMapAPI api, @NotNull WarpGroup warpGroup, String worldName, @NotNull List<Warp> warps, boolean hasOtherGroups) {
         // Create a marker set for this warp group
+        boolean isUngroupedWarpGroup = warpGroup.getName().equalsIgnoreCase("Other");
         MarkerSet markerSet = MarkerSet.builder()
-                .label(warpGroup.getName())
+                .label(isUngroupedWarpGroup && !hasOtherGroups ? "Warps" : warpGroup.getName())
                 .build();
 
         // Add each warp as a POI marker
@@ -127,7 +124,10 @@ public class BluemapComponent extends ModuleComponent {
         if (bukkitWorld != null) {
             api.getWorld(bukkitWorld).ifPresent(world -> {
                 for (BlueMapMap map : world.getMaps()) {
-                    map.getMarkerSets().put(warpGroup.getId().toString(), markerSet);
+                    String markerSetId = isUngroupedWarpGroup
+                            ? UNGROUPED_WARPS_MARKER_SET_ID
+                            : warpGroup.getId().toString();
+                    map.getMarkerSets().put(markerSetId, markerSet);
                 }
             });
         } else {
@@ -173,17 +173,10 @@ public class BluemapComponent extends ModuleComponent {
      * to ensure the BlueMap display stays in sync with the current state.
      * </p>
      */
-    public void refreshAllMarkers() {
-        if (!isEnabled()) {
+    public void refreshAllMarkers(BlueMapAPI api) {
+        if (!isEnabled() || api == null) {
             return;
         }
-
-        Optional<BlueMapAPI> optionalApi = BlueMapAPI.getInstance();
-        if (optionalApi.isEmpty()) {
-            return;
-        }
-
-        BlueMapAPI api = optionalApi.get();
 
         // Clear all existing warp group markers
         clearAllMarkers(api);
@@ -191,8 +184,9 @@ public class BluemapComponent extends ModuleComponent {
         // Re-register all warp groups
         BuildTeam buildTeam = NetworkModule.getInstance().getBuildTeam();
         if (buildTeam != null && buildTeam.getWarpGroups() != null) {
-            buildTeam.getWarpGroups()
-                    .forEach(warpGroup -> registerWarpGroupMarkers(api, warpGroup));
+            List<WarpGroup> warpGroups = buildTeam.getWarpGroups();
+            boolean hasOtherGroups = warpGroups.size() > 1;
+            warpGroups.forEach(warpGroup -> registerWarpGroupMarkers(api, warpGroup, hasOtherGroups));
         }
 
         BuildTeamTools.getInstance().getComponentLogger().info(
@@ -219,6 +213,9 @@ public class BluemapComponent extends ModuleComponent {
                 : Collections.emptyList();
 
         // Clear markers from all worlds
-        api.getWorlds().forEach(world -> world.getMaps().forEach(map -> warpGroupIds.forEach(id -> map.getMarkerSets().remove(id))));
+        api.getWorlds().forEach(world -> world.getMaps().forEach(map -> {
+            warpGroupIds.forEach(id -> map.getMarkerSets().remove(id));
+            map.getMarkerSets().remove(UNGROUPED_WARPS_MARKER_SET_ID);
+        }));
     }
 }

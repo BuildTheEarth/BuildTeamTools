@@ -56,17 +56,19 @@ public class EssentialsWarpMigrator implements IWarpMigrator {
         BuildTeam buildTeam = Objects.requireNonNull(networkModule.getBuildTeam());
 
         CompletableFuture<MigrationCounts> migration =
-                CompletableFuture.completedFuture(new MigrationCounts(0, 0));
+                CompletableFuture.completedFuture(new MigrationCounts(0, 0, 0));
         for (String warpName : essentialsWarps.names()) {
             migration = migration.thenCompose(counts -> migrateIndividualWarp(
                             essentialsWarps.warps(), warpName, player, buildTeam)
-                    .handle((migrated, error) -> counts.add(error == null && Boolean.TRUE.equals(migrated))));
+                    .handle((outcome, error) -> counts.add(error == null && outcome != null
+                            ? outcome
+                            : MigrationCounts.Outcome.FAILED)));
         }
 
         return migration.thenCompose(counts -> {
             if (counts.migratedCount() == 0) {
                 return CompletableFuture.completedFuture(
-                        MigrationResult.success(0, counts.failedCount()));
+                        MigrationResult.success(0, counts.failedCount(), counts.skippedCount()));
             }
 
             return networkModule.updateCacheAfterWarpMigration().handle((ignored, error) -> {
@@ -77,12 +79,13 @@ public class EssentialsWarpMigrator implements IWarpMigrator {
                 if (currentBuildTeam != null) {
                     currentBuildTeam.refreshWarpMarkers();
                 }
-                return MigrationResult.success(counts.migratedCount(), counts.failedCount());
+                return MigrationResult.success(
+                        counts.migratedCount(), counts.failedCount(), counts.skippedCount());
             });
         });
     }
 
-    private CompletableFuture<Boolean> migrateIndividualWarp(
+    private CompletableFuture<MigrationCounts.Outcome> migrateIndividualWarp(
             Warps warps,
             String warpName,
             Player player,
@@ -94,7 +97,7 @@ public class EssentialsWarpMigrator implements IWarpMigrator {
             WarpGroup group = WarpsComponent.getOtherWarpGroup(buildTeam.getWarpGroups());
             if (containsWarp(group, warpName)) {
                 sendAlreadyExists(player, warpName);
-                return CompletableFuture.completedFuture(false);
+                return CompletableFuture.completedFuture(MigrationCounts.Outcome.SKIPPED);
             }
         }
 
@@ -103,7 +106,7 @@ public class EssentialsWarpMigrator implements IWarpMigrator {
             coordinate = Projection.toGeo(location.getX(), location.getZ());
         } catch (Exception e) {
             logFailure("Failed to migrate warp '" + warpName + "'", e);
-            return CompletableFuture.completedFuture(false);
+            return CompletableFuture.completedFuture(MigrationCounts.Outcome.FAILED);
         }
 
         return WarpsComponent.getOwnedRegionFromLocation(coordinate, player)
@@ -113,7 +116,7 @@ public class EssentialsWarpMigrator implements IWarpMigrator {
                         WarpGroup group = WarpsComponent.getOtherWarpGroup(buildTeam.getWarpGroups());
                         if (containsWarp(group, warpName)) {
                             sendAlreadyExists(player, warpName);
-                            return CompletableFuture.completedFuture(false);
+                            return CompletableFuture.completedFuture(MigrationCounts.Outcome.SKIPPED);
                         }
 
                         if (group == null) {
@@ -134,14 +137,14 @@ public class EssentialsWarpMigrator implements IWarpMigrator {
                                 group.getWarps().remove(warp);
                             }
                             logFailure("Failed to migrate warp '" + warpName + "'", error);
-                            return false;
+                            return MigrationCounts.Outcome.FAILED;
                         }
-                        return true;
+                        return MigrationCounts.Outcome.MIGRATED;
                     });
                 })
                 .exceptionally(error -> {
                     logFailure("Failed to migrate warp '" + warpName + "'", error);
-                    return false;
+                    return MigrationCounts.Outcome.FAILED;
                 });
     }
 
@@ -184,11 +187,4 @@ public class EssentialsWarpMigrator implements IWarpMigrator {
 
     private record EssentialsWarps(Warps warps, List<String> names) {}
 
-    private record MigrationCounts(int migratedCount, int failedCount) {
-        private MigrationCounts add(boolean migrated) {
-            return migrated
-                    ? new MigrationCounts(migratedCount + 1, failedCount)
-                    : new MigrationCounts(migratedCount, failedCount + 1);
-        }
-    }
 }

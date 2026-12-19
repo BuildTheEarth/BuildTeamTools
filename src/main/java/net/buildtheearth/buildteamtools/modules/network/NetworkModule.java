@@ -125,6 +125,12 @@ public class NetworkModule extends Module {
         return future;
     }
 
+    public CompletableFuture<Boolean> updateCacheAfterWarpMigration() {
+        return NetworkAPI.getBuildTeamInformationForWarpMigration()
+                .thenCompose(ignored -> NetworkAPI.setupCurrentServerDataForWarpMigration())
+                .thenApply(ignored -> true);
+    }
+
     public void enableDisabledModules() {
         if (!StatsModule.getInstance().isEnabled()) StatsModule.getInstance().enable();
         if (!NavigationModule.getInstance().isEnabled()) NavigationModule.getInstance().enable();

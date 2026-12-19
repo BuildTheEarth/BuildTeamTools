@@ -157,13 +157,13 @@ public class WarpCommand {
             return;
         }
 
-        if (result.migratedCount() == 0 && result.failedCount() == 0) {
+        if (result.migratedCount() == 0 && result.failedCount() == 0 && result.skippedCount() == 0) {
             player.sendMessage(Messages.component(MessageKeys.Warp.MIGRATE_NONE));
-        } else if (result.failedCount() == 0) {
+        } else if (result.failedCount() == 0 && result.skippedCount() == 0) {
             player.sendMessage(Messages.component(
                     MessageKeys.Warp.MIGRATE_SUCCESS,
                     Component.text(String.valueOf(result.migratedCount()))));
-        } else if (result.migratedCount() == 0) {
+        } else if (result.migratedCount() == 0 && result.skippedCount() == 0) {
             player.sendMessage(Messages.component(
                     MessageKeys.Warp.MIGRATE_ALL_FAILED,
                     Component.text(String.valueOf(result.failedCount()))));
@@ -171,7 +171,8 @@ public class WarpCommand {
             player.sendMessage(Messages.component(
                     MessageKeys.Warp.MIGRATE_PARTIAL,
                     Component.text(String.valueOf(result.migratedCount())),
-                    Component.text(String.valueOf(result.failedCount()))));
+                    Component.text(String.valueOf(result.failedCount())),
+                    Component.text(String.valueOf(result.skippedCount()))));
         }
     }
 

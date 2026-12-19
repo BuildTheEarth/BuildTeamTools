@@ -24,9 +24,14 @@ import org.jspecify.annotations.NonNull;
 import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.function.Supplier;
 
 @UtilityClass
 public class NetworkAPI {
+
+    private static final AsyncRequestQueue WARP_MIGRATION_REQUEST_QUEUE =
+            new AsyncRequestQueue(1_000, "warp-migration-nwapi", 1_000);
 
     /**
      * Notifies the network API about the presence of the plugin
@@ -34,17 +39,7 @@ public class NetworkAPI {
      * @param installed if the plugin is installed
      */
     public static void setBuildTeamToolsInstalled(boolean installed) {
-        String apiKey = BuildTeamTools.getInstance().getMainConfig().apiKey();
-
-        JSONObject requestBodyJson = new JSONObject();
-        requestBodyJson.put("hasBuildTeamToolsInstalled", installed);
-
-        RequestBody requestBody = RequestBody.create(
-                requestBodyJson.toString(),
-                MediaType.parse("application/json")
-        );
-
-        API.putAsync("https://nwapi.buildtheearth.net/api/teams/" + apiKey + "/hasBuildTeamToolsInstalled", requestBody, new API.ApiResponseCallback() {
+        setBuildTeamToolsInstalled(installed, new API.ApiResponseCallback() {
             @Override
             public void onResponse(String response) {
                 ChatHelper.logDebug("Notified the network API of the plugins presence: %s", response);
@@ -55,6 +50,38 @@ public class NetworkAPI {
                 ChatHelper.logError("Something went wrong while notifying the network API of the plugins presence: " + e.getMessage());
             }
         });
+    }
+
+    private static void setBuildTeamToolsInstalled(boolean installed, API.ApiResponseCallback callback) {
+        String apiKey = BuildTeamTools.getInstance().getMainConfig().apiKey();
+
+        JSONObject requestBodyJson = new JSONObject();
+        requestBodyJson.put("hasBuildTeamToolsInstalled", installed);
+
+        RequestBody requestBody = RequestBody.create(
+                requestBodyJson.toString(),
+                MediaType.parse("application/json")
+        );
+
+        API.putAsync("https://nwapi.buildtheearth.net/api/teams/" + apiKey + "/hasBuildTeamToolsInstalled", requestBody, callback);
+    }
+
+    private static CompletableFuture<Void> setBuildTeamToolsInstalledAsync(boolean installed) {
+        CompletableFuture<Void> future = new CompletableFuture<>();
+        setBuildTeamToolsInstalled(installed, new API.ApiResponseCallback() {
+            @Override
+            public void onResponse(String response) {
+                ChatHelper.logDebug("Notified the network API of the plugins presence: %s", response);
+                future.complete(null);
+            }
+
+            @Override
+            public void onFailure(IOException e) {
+                ChatHelper.logError("Something went wrong while notifying the network API of the plugins presence: " + e.getMessage());
+                future.completeExceptionally(e);
+            }
+        });
+        return future;
     }
 
     // Add all currently connected regions to their respective continents
@@ -279,7 +306,19 @@ public class NetworkAPI {
         return future;
     }
 
+    public static @NotNull CompletableFuture<Void> getBuildTeamInformationForWarpMigration() {
+        return submitWarpMigrationRequest(NetworkAPI::getBuildTeamInformation);
+    }
+
     public static @NotNull CompletableFuture<Void> setupCurrentServerData() {
+        return setupCurrentServerData(false);
+    }
+
+    public static @NotNull CompletableFuture<Void> setupCurrentServerDataForWarpMigration() {
+        return submitWarpMigrationRequest(() -> setupCurrentServerData(true));
+    }
+
+    private static @NotNull CompletableFuture<Void> setupCurrentServerData(boolean paceAdditionalRequests) {
         CompletableFuture<Void> future = new CompletableFuture<>();
 
         getOneAsync("https://nwapi.buildtheearth.net/api/teams/" + BuildTeamTools.getInstance().getMainConfig().apiKey(), new API.ApiResponseCallback() {
@@ -294,7 +333,20 @@ public class NetworkAPI {
                     BuildTeam buildTeam = networkModule.getBuildTeamByID(teamID);
                     networkModule.setBuildTeam(buildTeam);
                     validateBuildTeamConnectionState(buildTeam);
-                    if (!buildTeam.isHasBTToolsInstalled()) setBuildTeamToolsInstalled(true);
+                    if (!buildTeam.isHasBTToolsInstalled()) {
+                        if (paceAdditionalRequests) {
+                            submitWarpMigrationRequest(() -> setBuildTeamToolsInstalledAsync(true))
+                                    .whenComplete((ignored, error) -> {
+                                        if (error != null) {
+                                            future.completeExceptionally(error);
+                                        } else {
+                                            future.complete(null);
+                                        }
+                                    });
+                            return;
+                        }
+                        setBuildTeamToolsInstalled(true);
+                    }
                 } catch (Exception e) {
                     future.completeExceptionally(e);
                     return;
@@ -305,13 +357,41 @@ public class NetworkAPI {
 
             @Override
             public void onFailure(IOException e) {
-                ChatHelper.logError("Failed to get team & server information from the network API: %s", e);
+                ChatHelper.logError("Failed to get team & server information from the network API: %s", e.getMessage());
 
                 future.completeExceptionally(e);
             }
         });
 
         return future;
+    }
+
+    public static @NotNull CompletableFuture<Void> createWarpForMigration(Warp warp) {
+        return submitWarpMigrationRequest(() -> {
+            CompletableFuture<Void> future = new CompletableFuture<>();
+            createWarp(warp, new API.ApiResponseCallback() {
+                @Override
+                public void onResponse(String response) {
+                    future.complete(null);
+                }
+
+                @Override
+                public void onFailure(IOException e) {
+                    future.completeExceptionally(e);
+                }
+            });
+            return future;
+        });
+    }
+
+    private static <T> CompletableFuture<T> submitWarpMigrationRequest(
+            Supplier<CompletableFuture<T>> operation
+    ) {
+        try {
+            return WARP_MIGRATION_REQUEST_QUEUE.submit(operation);
+        } catch (RejectedExecutionException e) {
+            return CompletableFuture.failedFuture(e);
+        }
     }
 
     /**

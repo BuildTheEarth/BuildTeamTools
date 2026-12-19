@@ -226,7 +226,7 @@ public final class MessageKeys {
         public static final String MIGRATE_SUCCESS = "btt.warp.migrate-success";
         /** Args: {@code 0}=failed count */
         public static final String MIGRATE_ALL_FAILED = "btt.warp.migrate-all-failed";
-        /** Args: {@code 0}=migrated count, {@code 1}=failed count */
+        /** Args: {@code 0}=migrated count, {@code 1}=failed count, {@code 2}=skipped count */
         public static final String MIGRATE_PARTIAL = "btt.warp.migrate-partial";
         /** Args: {@code 0}=warp name */
         public static final String NOT_EXISTS = "btt.warp.not-exists";
